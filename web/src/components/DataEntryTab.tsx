@@ -11,6 +11,7 @@ import {
   importedFinancialData,
   GelismisAjanGirdisi,
   VeriIceriAktarmaSonucu,
+  BankaEkstresiOzeti,
   EslesmeGerekliSonucu,
   veriSablonuIndir,
   googleSheetsDogrula,
@@ -291,6 +292,9 @@ export const DataEntryTab: React.FC<DataEntryTabProps> = ({ initialData, onSave,
           </div>
         ))}
       </div>
+      {importResult.banka_ekstresi && (
+        <BankaEkstresiPaneli ekstre={importResult.banka_ekstresi} />
+      )}
       <DataQualityFindings kalite={importResult.veri_kalitesi} dosya={importResult.dosya} />
       {!importResult.veri_kalitesi.aktarim_bloke
         && importResult.hatalar.some((bulgu) => bulgu.seviye === 'uyari') && (
@@ -386,8 +390,8 @@ export const DataEntryTab: React.FC<DataEntryTabProps> = ({ initialData, onSave,
               Excel veya CSV ile toplu veri yükle
             </h3>
             <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-600">
-              Standart Tarih / Kategori / Gelir / Gider dosyasını veya KazKaz mizan, 13 haftalık nakit,
-              alacak, borç servisi ve bütçe sayfalarını yükleyin. Dosya önce doğrulanır; siz onaylamadan çalışma alanına aktarılmaz.
+              Standart Tarih / Kategori / Gelir / Gider dosyasını, bankanızdan indirdiğiniz hesap hareketleri
+              (ekstre) dosyasını veya KazKaz mizan, 13 haftalık nakit, alacak, borç servisi ve bütçe sayfalarını yükleyin. Dosya önce doğrulanır; siz onaylamadan çalışma alanına aktarılmaz.
             </p>
           </div>
           <label className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm ${isReadOnly || uploading ? 'cursor-not-allowed bg-slate-400' : 'cursor-pointer bg-blue-600 hover:bg-blue-700'}`}>
@@ -730,3 +734,34 @@ export const DataEntryTab: React.FC<DataEntryTabProps> = ({ initialData, onSave,
     </div>
   );
 };
+
+const tl = (deger: number) => `₺${deger.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+
+/** Banka ekstresi okunduğunda kullanıcıya düzeni, bakiye doğrulamasını ve ayrılan finansman hareketlerini gösterir. */
+function BankaEkstresiPaneli({ ekstre }: { ekstre: BankaEkstresiOzeti }) {
+  return (
+    <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-[11px] leading-4 text-blue-950" data-testid="banka-ekstresi-paneli">
+      <p className="font-bold">Banka hesap ekstresi olarak okundu</p>
+      <p className="mt-1">
+        {ekstre.hareket_sayisi.toLocaleString('tr-TR')} hareketin {ekstre.gelir_gider_islem_sayisi.toLocaleString('tr-TR')} tanesi gelir/gider olarak alındı.
+        {' '}Borç para çıkışı, Alacak para girişi sayıldı.
+      </p>
+      {ekstre.acilis_bakiyesi !== null && ekstre.kapanis_bakiyesi !== null && (
+        <p className="mt-1">
+          Açılış {tl(ekstre.acilis_bakiyesi)} · Kapanış {tl(ekstre.kapanis_bakiyesi)} ·{' '}
+          {ekstre.bakiye_dogrulandi ? 'Bakiye zinciri tutarlı' : 'Bakiye zinciri doğrulanamadı'}
+        </p>
+      )}
+      {ekstre.finansman_hareketleri.length > 0 && (
+        <ul className="mt-1 list-disc pl-4">
+          {ekstre.finansman_hareketleri.map((hareket) => (
+            <li key={hareket.kategori}>
+              {hareket.kategori}: {hareket.adet} hareket (giriş {tl(hareket.giris)}, çıkış {tl(hareket.cikis)}) gelir/gider sayılmadı.
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-1 text-blue-800">{ekstre.not}</p>
+    </div>
+  );
+}
