@@ -402,6 +402,22 @@ export interface VeriIceriAktarmaSonucu {
   metodoloji: Record<string, string>;
   /** İşlem sayfasının sütun tanıma raporu (başarılı yüklemede de döner). */
   sutun_eslemesi?: SutunEslemeRaporu;
+  /** Dosya banka hesap ekstresi olarak okunduysa özeti; değilse null. */
+  banka_ekstresi?: BankaEkstresiOzeti | null;
+}
+
+/** api/banka_ekstresi.py özeti: düzen, bakiye zinciri ve gelir/gider dışı finansman hareketleri. */
+export interface BankaEkstresiOzeti {
+  duzen: 'borc_alacak' | 'isaretli_tutar' | 'tutar_yon';
+  hareket_sayisi: number;
+  gelir_gider_islem_sayisi: number;
+  atlanan_toplam_satirlari: number;
+  acilis_bakiyesi: number | null;
+  kapanis_bakiyesi: number | null;
+  bakiye_dogrulandi: boolean;
+  satir_sirasi: 'eskiden_yeniye' | 'yeniden_eskiye' | null;
+  finansman_hareketleri: Array<{ kategori: string; adet: number; giris: number; cikis: number }>;
+  not: string;
 }
 
 /** Dosya doğrulama iki sonuçtan birini döner: hazır/uyarılı içerik ya da eşleme bekleyen dosya. */

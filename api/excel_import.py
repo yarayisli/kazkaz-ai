@@ -15,6 +15,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple, Type
 from openpyxl import Workbook, load_workbook
 from pydantic import BaseModel, ValidationError
 
+from api import banka_ekstresi
 from api.data_quality import kalite_raporu
 from api.sutun_eslemesi import sutun_raporu, sutunlari_coz
 from api.models import (
@@ -307,6 +308,20 @@ def _islem_satirlari(satirlar: List[List[Any]], sayfa_adi: str, hatalar: List[Di
                      onizleme: List[Dict[str, Any]],
                      kayitli_esleme: Optional[Dict[str, str]] = None,
                      ) -> Tuple[List[Dict[str, Any]], int, Dict[str, Any]]:
+    # Banka hesap ekstresi (Borç/Alacak veya işaretli Tutar + Bakiye) standart
+    # Gelir/Gider sözleşmesine deterministik olarak çevrilir. Kullanıcı bu
+    # dosyanın başlıklarını daha önce elle eşlediyse onun eşlemesi geçerlidir.
+    ekstre_basligi = banka_ekstresi.ekstre_basligi_bul(
+        satirlar, _anahtar, lambda ad: _baslik_bilgisi(ad)[0])
+    if ekstre_basligi and not any(
+        _anahtar(satirlar[ekstre_basligi[0] - 1][indeks]) in (kayitli_esleme or {})
+        for indeks in ekstre_basligi[1]
+    ):
+        return banka_ekstresi.ekstre_satirlari(
+            satirlar, sayfa_adi, ekstre_basligi,
+            anahtar=_anahtar, sayi=_sayi, tarih=_tarih, hata=_hata,
+            hatalar=hatalar, onizleme=onizleme, maksimum_satir=MAKSIMUM_SATIR,
+        )
     baslik_no, basliklar = _baslik_satiri(iter(tuple(s) for s in satirlar[:15]), set(ALANLAR))
     # Kayıtlı eşleme yerleşik eş anlamlıları ezebilir; kullanıcı bir kez
     # "Firma Adı → Müşteri" derse sonraki yüklemelerde tekrar sorulmaz.
@@ -779,6 +794,10 @@ def dosya_dogrula(icerik: bytes, dosya_adi: str,
             "bloke_nedenleri": bloke_nedenleri,
         },
         "gelismis_veri": gelismis,
+        # Dosya banka ekstresi olarak okunduysa düzen, açılış/kapanış bakiyesi,
+        # bakiye zinciri doğrulaması ve gelir/gider dışı tutulan finansman
+        # hareketleri burada; değilse None.
+        "banka_ekstresi": sutun_bilgisi.get("banka_ekstresi"),
         "zaman_serisi": islemler,
         "analizler": analizler,
         "onizleme": onizleme[:30],
@@ -791,5 +810,10 @@ def dosya_dogrula(icerik: bytes, dosya_adi: str,
             "mukerrer": "Kimlikli mükerrerler reddedilir; aynı görünen işlemler kullanıcı doğrulamasına sunulur.",
             "favok": "Net kâr + faiz + vergi + amortisman; yalnızca ayrıştırılmış alanlarla.",
             "ai": "Dosya okuma ve hesaplama deterministiktir; AI veri ayrıştırmasında kullanılmaz.",
+            "banka_ekstresi": (
+                "Borç para çıkışı (gider), Alacak para girişi (gelir) sayılır. Kategori açıklamadaki "
+                "anahtar kelimelerle atanır. Kredi anaparası ve hesaplar arası virman gelir/gider "
+                "sayılmaz, ayrı raporlanır. Bakiye zinciri eksik satırlara karşı doğrulanır."
+            ),
         },
     }
