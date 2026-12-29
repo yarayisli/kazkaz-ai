@@ -59,10 +59,31 @@ class TestDosyaIceriAktarma(unittest.TestCase):
         self.assertEqual(sonuc["gelismis_veri"]["rapor_tarihi"], "2026-07-31")
         self.assertEqual(sonuc["gelismis_veri"]["minimum_nakit_esigi"], 75_000)
         self.assertEqual(sonuc["gelismis_veri"]["operasyonel_nakit_akisi"], 420_000)
-        self.assertEqual(sonuc["gelismis_veri"]["baslangic_nakdi"], 80_000)
+        # Haftalık tablo yalnız rapor tarihinden sonraki haftaları içeriyor:
+        # projeksiyon dönem başı nakdinden (80.000) değil bugünkü nakitten başlar.
+        self.assertEqual(sonuc["gelismis_veri"]["baslangic_nakdi"], 100_000)
+        self.assertEqual(sonuc["nakit_baslangici"], "guncel_nakit")
         self.assertTrue(sonuc["veri_kalitesi"]["kurumsal_metrikler_hazir"])
         self.assertEqual(len(sonuc["gelismis_veri"]["mizan"]), 1)
         self.assertEqual(len(sonuc["gelismis_veri"]["haftalik_nakit"]), 1)
+
+    def test_gecmis_haftalari_olan_nakit_plani_donem_basindan_yurur(self):
+        kitap = Workbook()
+        finans = kitap.active
+        finans.title = "Finansal_Gorunum"
+        finans.append(["Ciro (TL)", "Nakit (TL)", "Dönem_Başı_Nakit (TL)", "Rapor_Tarihi"])
+        finans.append([1_000_000, 100_000, 80_000, "2026-07-31"])
+        nakit = kitap.create_sheet("Nakit_13_Hafta")
+        nakit.append(["Hafta", "Tahsilat", "Tedarikçi"])
+        nakit.append(["2026-07-20", 30_000, 10_000])
+        nakit.append(["2026-08-03", 20_000, 7_000])
+        tampon = io.BytesIO()
+        kitap.save(tampon)
+        sonuc = dosya_dogrula(tampon.getvalue(), "gecmis_haftalar.xlsx")
+        # Rapor tarihinden önceki haftalar var: ajan dönem başından başlayıp
+        # o haftaları yürüterek bugüne gelir.
+        self.assertEqual(sonuc["gelismis_veri"]["baslangic_nakdi"], 80_000)
+        self.assertEqual(sonuc["nakit_baslangici"], "donem_basi_nakit")
 
     def test_xls_ve_calistirilabilir_dosya_reddedilir(self):
         for ad in ("eski.xls", "zararli.xlsm", "program.exe"):

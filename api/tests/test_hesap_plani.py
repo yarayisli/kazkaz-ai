@@ -173,3 +173,67 @@ class TestDevirGunleri(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestErpMizanHiyerarsisi(unittest.TestCase):
+    """Muhasebe programı mizanı grup/ana/alt hesap satırlarıyla birlikte gelir."""
+
+    def _mizan(self):
+        satirlar = [
+            ("1", "DÖNEN VARLIKLAR", 500, 0), ("10", "HAZIR DEĞERLER", 500, 0),
+            ("100", "KASA", 500, 0), ("100.01", "TL KASA", 300, 0), ("100.02", "USD KASA", 200, 0),
+            ("3", "KISA VADELİ YABANCI KAYNAKLAR", 0, 200), ("320", "SATICILAR", 0, 200),
+            ("320.01.001", "ABC LTD", 0, 200),
+            ("6", "GELİR TABLOSU", 0, 300), ("600", "YURTİÇİ SATIŞLAR", 0, 300),
+            ("600.01", "SATIŞLAR", 0, 300),
+            ("900", "BORÇLU NAZIM HESAPLAR", 1_000, 0), ("901", "ALACAKLI NAZIM HESAPLAR", 0, 1_000),
+            ("690", "DÖNEM KÂRI VEYA ZARARI", 0, 0),
+        ]
+        return [
+            MizanSatiri(donem="2026-11", hesap_kodu=kod, hesap_adi=ad, borc=borc, alacak=alacak)
+            for kod, ad, borc, alacak in satirlar
+        ]
+
+    def test_ust_hesaplar_tutari_katlamaz(self):
+        gorunum = FinansalGorunum(
+            sirket_adi="Deneme", sektor="Ticaret", donem="2026-11", ciro=300,
+            satis_maliyeti=0, faaliyet_giderleri=0, net_kar=300, nakit=500,
+            kisa_vadeli_borc=0, uzun_vadeli_borc=0, alacaklar=0, borclar=200,
+            stoklar=0, ozkaynak=300,
+        )
+        paket = finansal_tablo_paketi(self._mizan(), gorunum)
+        son = paket["son_donem"]
+        self.assertEqual(son["bilanco"]["nakit"], 500)
+        self.assertEqual(son["gelir_tablosu"]["ciro"], 300)
+        self.assertTrue(son["mizan_denk"])
+        self.assertTrue(son["bilanco"]["denk"])
+        self.assertEqual(paket["ust_hesap_satirlari"]["adet"], 7)
+        self.assertIn("100", paket["ust_hesap_satirlari"]["hesaplar"])
+
+    def test_nazim_ve_sonuc_hesaplari_eslesmeyen_sayilmaz(self):
+        paket = finansal_tablo_paketi(self._mizan(), FinansalGorunum(
+            sirket_adi="Deneme", sektor="Ticaret", donem="2026-11", ciro=300,
+            satis_maliyeti=0, faaliyet_giderleri=0, net_kar=300, nakit=500,
+            kisa_vadeli_borc=0, uzun_vadeli_borc=0, alacaklar=0, borclar=200,
+            stoklar=0, ozkaynak=300,
+        ))
+        self.assertEqual(paket["eslesmeyen_hesaplar"], [])
+        self.assertEqual(sorted(paket["kapsam_disi_hesaplar"]), ["690", "900", "901"])
+        self.assertEqual(paket["durum"], "tamamlandi")
+
+    def test_yaprak_hesap_ayrimi(self):
+        from api.hesap_plani import yaprak_satirlar
+        satirlar = [
+            MizanSatiri(donem="1", hesap_kodu=kod, hesap_adi=kod, borc=1, alacak=0)
+            for kod in ("120.1", "120.10", "100", "101", "12001", "120011")
+        ]
+        yapraklar, ustler = yaprak_satirlar(satirlar)
+        # Ayraçlı kardeş hesaplar (120.1 / 120.10) ve komşu ana hesaplar üst sayılmaz.
+        self.assertEqual(ustler, [])
+        self.assertEqual(len(yapraklar), 6)
+        # Farklı dönemdeki alt hesap, başka dönemin satırını üst hesap yapmaz.
+        yapraklar, ustler = yaprak_satirlar([
+            MizanSatiri(donem="2026-10", hesap_kodu="100", hesap_adi="Kasa", borc=1, alacak=0),
+            MizanSatiri(donem="2026-11", hesap_kodu="100.01", hesap_adi="TL Kasa", borc=1, alacak=0),
+        ])
+        self.assertEqual(ustler, [])

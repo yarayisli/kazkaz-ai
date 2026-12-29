@@ -7,7 +7,9 @@ from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Optional
 
 from api.donem_karsilastirma import donem_karsilastirmasi
-from api.hesap_plani import kategori_bul, maliyet_hesabi_mi
+from api.hesap_plani import (
+    kategori_bul, maliyet_hesabi_mi, nazim_hesabi_mi, sonuc_hesabi_mi, yaprak_satirlar,
+)
 from api.nakit_aritmetik import cikar, para, topla
 from api.models import FinansalGorunum, MizanSatiri
 
@@ -207,6 +209,10 @@ def finansal_tablo_paketi(mizan: List[MizanSatiri], veri: FinansalGorunum) -> Di
             "gerekenler": ["dönem", "hesap kodu", "borç", "alacak", "hesap eşlemesi"],
             "tablo_surumu": TABLO_SURUMU,
         }
+    # ERP mizanlarındaki grup/ana hesap satırları alt hesaplarla birlikte
+    # toplanırsa tutarlar katlanır; yalnızca en alt seviye satırlar sayılır.
+    tum_mizan = mizan
+    mizan, ust_satirlar = yaprak_satirlar(mizan)
     donem_satirlari: Dict[str, List[MizanSatiri]] = defaultdict(list)
     for satir in mizan:
         donem_satirlari[satir.donem].append(satir)
@@ -235,9 +241,18 @@ def finansal_tablo_paketi(mizan: List[MizanSatiri], veri: FinansalGorunum) -> Di
     # 7'li maliyet hesapları 6'lı gruba yansıtıldığı için toplanmaz; bunlar
     # "tanınmayan hesap" değildir, ayrı raporlanır ki kullanıcı endişelenmesin.
     yansitma = [s.hesap_kodu for s in mizan if maliyet_hesabi_mi(s.hesap_kodu)]
+    # Nazım (9) ve sonuç (690/692/693) hesapları bilanço/gelir tablosu dışıdır;
+    # "tanınmayan hesap" sayılıp mizanı incelemeye düşürmemelidir.
+    kapsam_disi = [
+        s.hesap_kodu for s in mizan
+        if not (s.esleme and s.esleme.strip())
+        and (nazim_hesabi_mi(s.hesap_kodu) or sonuc_hesabi_mi(s.hesap_kodu))
+    ]
     eslesmeyen = [
         s.hesap_kodu for s in mizan
-        if not maliyet_hesabi_mi(s.hesap_kodu) and _kategori(s) not in TANINAN_ESLEMELER
+        if not maliyet_hesabi_mi(s.hesap_kodu)
+        and s.hesap_kodu not in kapsam_disi
+        and _kategori(s) not in TANINAN_ESLEMELER
     ]
     sorun_var = (
         any(
@@ -264,6 +279,12 @@ def finansal_tablo_paketi(mizan: List[MizanSatiri], veri: FinansalGorunum) -> Di
         "nakit_koprusu": nakit,
         "eslesmeyen_hesaplar": eslesmeyen[:100],
         "yansitma_hesaplari": yansitma[:100],
+        "kapsam_disi_hesaplar": kapsam_disi[:100],
+        "ust_hesap_satirlari": {
+            "adet": len(ust_satirlar),
+            "hesaplar": [s.hesap_kodu for s in ust_satirlar][:100],
+            "toplam_satir": len(tum_mizan),
+        },
         "metodoloji": {
             "gelir_tablosu": "Kapanmamış gelir/gider hesaplarından hesaplanır.",
             "bilanco": "Ayrı dönem kârı hesabı yoksa hesaplanan net kâr özkaynağa eklenir.",
@@ -271,6 +292,10 @@ def finansal_tablo_paketi(mizan: List[MizanSatiri], veri: FinansalGorunum) -> Di
             "hesap_eslemesi": (
                 "Hesap kodları Tekdüzen Hesap Planı'na göre otomatik eşlenir; "
                 "mizandaki Eşleme sütunu doldurulmuşsa o önceliklidir."
+            ),
+            "ust_hesaplar": (
+                "Aynı dönemde alt hesabı olan grup/ana hesap satırları (1, 10, 100 "
+                "gibi) toplanmaz; yalnızca en alt seviye hesaplar sayılır."
             ),
             "maliyet_hesaplari": (
                 "7'li maliyet hesapları 6'lı gruba yansıtıldığı için ayrıca "
