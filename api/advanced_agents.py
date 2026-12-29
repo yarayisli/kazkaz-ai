@@ -14,6 +14,7 @@ from statistics import mean, pstdev
 from typing import Any, Dict, Iterable, List, Optional
 
 from api.financial_statements import finansal_tablo_paketi
+from api.hesap_plani import yaprak_satirlar
 from api.models import GelismisAjanIstegi
 from api.nakit_aritmetik import cikar, ondalik, para, topla
 
@@ -32,14 +33,15 @@ def mizan_ajani(istek: GelismisAjanIstegi) -> Dict[str, Any]:
     if not istek.mizan:
         return _bekliyor("mizan_esleme_ajani", ["hesap kodu", "borç", "alacak", "dönem", "hesap eşlemesi"])
 
-    toplam_borc = sum(s.borc for s in istek.mizan)
-    toplam_alacak = sum(s.alacak for s in istek.mizan)
+    mizan, ust_satirlar = yaprak_satirlar(istek.mizan)
+    toplam_borc = sum(s.borc for s in mizan)
+    toplam_alacak = sum(s.alacak for s in mizan)
     fark = toplam_borc - toplam_alacak
-    eslesmeyen = [s.hesap_kodu for s in istek.mizan if not s.esleme]
-    kapsam = (len(istek.mizan) - len(eslesmeyen)) / len(istek.mizan) * 100
+    eslesmeyen = [s.hesap_kodu for s in mizan if not s.esleme]
+    kapsam = (len(mizan) - len(eslesmeyen)) / len(mizan) * 100
 
     kategori_bakiye: Dict[str, float] = defaultdict(float)
-    for satir in istek.mizan:
+    for satir in mizan:
         if satir.esleme:
             kategori = satir.esleme.strip().lower()
             if kategori in {"aktif", "varlik", "varlık"}:
@@ -55,7 +57,7 @@ def mizan_ajani(istek: GelismisAjanIstegi) -> Dict[str, Any]:
         if denklem_hazir
         else None
     )
-    donemler = sorted({s.donem for s in istek.mizan})
+    donemler = sorted({s.donem for s in mizan})
     return {
         "ajan": "mizan_esleme_ajani",
         "durum": "tamamlandi" if abs(fark) <= 0.01 and kapsam == 100 else "inceleme_gerekli",
@@ -64,6 +66,7 @@ def mizan_ajani(istek: GelismisAjanIstegi) -> Dict[str, Any]:
         "toplam_alacak": round(toplam_alacak, 2),
         "mizan_farki": round(fark, 2),
         "esleme_kapsami": round(kapsam, 2),
+        "ayiklanan_ust_hesap_satiri": len(ust_satirlar),
         "eslesmeyen_hesaplar": eslesmeyen[:100],
         "bilanco_denklemi": {
             "hesaplanabilir": denklem_hazir,

@@ -160,5 +160,32 @@ class TestBankaEkstresi(unittest.TestCase):
         self.assertEqual(kategori_ata("Kredi kullandırım", True, _anahtar), ("Kredi kullanımı", True))
 
 
+    def test_cikisi_girisinden_fazla_ekstre_aktarimi_engellemez(self):
+        # Tek hesapta maaş/vergi/tedarikçi ödemeleri başka hesaptan gelen
+        # parayla yapılabilir; nakit bazlı farkı kâr marjı hatası değildir.
+        icerik = (
+            "Tarih;Açıklama;Tutar;Bakiye\n"
+            "01.12.2026;GELEN EFT ALFA GIDA;100.000,00;400.000,00\n"
+            "05.12.2026;MAAŞ ÖDEMESİ ARALIK;-210.000,00;190.000,00\n"
+            "10.12.2026;GİB KDV ÖDEMESİ;-95.000,00;95.000,00\n"
+        ).encode("utf-8")
+        sonuc = dosya_dogrula(icerik, "ekstre.csv")
+        self.assertFalse(sonuc["veri_kalitesi"]["aktarim_bloke"], sonuc["veri_kalitesi"]["bloke_nedenleri"])
+        marj = [b for b in sonuc["veri_kalitesi"]["anomali_bulgulari"] if b["kod"] == "olağandışı_marj"]
+        self.assertEqual(len(marj), 1)
+        self.assertEqual(marj[0]["seviye"], "uyari")
+
+    def test_tutarda_tl_eki_okunur(self):
+        icerik = (
+            "Tarih;Açıklama;Tutar;Bakiye\n"
+            "01.12.2026;POS TAHSİLAT;1.250,50 TL;11.250,50 TL\n"
+            "02.12.2026;KİRA ÖDEMESİ;-3.000,00 TL;8.250,50 TL\n"
+        ).encode("utf-8")
+        sonuc = dosya_dogrula(icerik, "ekstre.csv")
+        self.assertEqual(sonuc["ozet"]["toplam_gelir"], 1_250.50)
+        self.assertEqual(sonuc["ozet"]["toplam_gider"], 3_000)
+        self.assertTrue(sonuc["banka_ekstresi"]["bakiye_dogrulandi"])
+
+
 if __name__ == "__main__":
     unittest.main()

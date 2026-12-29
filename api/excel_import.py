@@ -174,7 +174,9 @@ def _sayi(deger: Any, varsayilan: Optional[float] = None) -> Optional[float]:
     if isinstance(deger, (int, float)):
         sonuc = float(deger)
     else:
-        metin = str(deger).strip().replace("₺", "").replace("TRY", "").replace(" ", "")
+        metin = str(deger).strip().replace("₺", "").replace(" ", "")
+        # Bazı banka ekstreleri tutarı "1.234,56 TL" biçiminde verir.
+        metin = re.sub(r"(?i)(tl|try)$", "", metin)
         negatif = metin.startswith("(") and metin.endswith(")")
         metin = metin.strip("()")
         if "," in metin and "." in metin:
@@ -689,14 +691,6 @@ def dosya_dogrula(icerik: bytes, dosya_adi: str,
 
     rapor_tarihi = finansal.pop("rapor_tarihi", None)
     minimum_nakit_esigi = finansal.pop("minimum_nakit_esigi", None)
-    # 13 haftalık projeksiyon dönem sonu nakdiyle değil, kullanıcı tarafından
-    # verilen dönem başı bakiyesiyle başlamalıdır. Alan yoksa geriye dönük
-    # uyumluluk için mevcut nakit bakiyesine düşer.
-    gelismis["baslangic_nakdi"] = (
-        finansal.get("donem_basi_nakit")
-        if finansal.get("donem_basi_nakit") is not None
-        else finansal.get("nakit", 0)
-    )
     gelismis["operasyonel_nakit_akisi"] = finansal.get("operasyonel_nakit_akisi")
     if minimum_nakit_esigi is not None:
         gelismis["minimum_nakit_esigi"] = minimum_nakit_esigi
@@ -704,6 +698,21 @@ def dosya_dogrula(icerik: bytes, dosya_adi: str,
         gelismis["rapor_tarihi"] = rapor_tarihi
     elif gelismis["alacak_faturalari"]:
         gelismis["rapor_tarihi"] = max(s["fatura_tarihi"] for s in gelismis["alacak_faturalari"])
+    # 13 haftalık projeksiyon bugünkü nakitten başlamalıdır. Haftalık tablo
+    # rapor tarihinden önceki haftaları da içeriyorsa nakit ajanı dönem başı
+    # bakiyesinden başlayıp o haftaları yürüterek bugüne gelir; tablo yalnızca
+    # ileri haftalardan oluşuyorsa dönem başı nakdi kullanmak bütün dönemin
+    # nakit değişimini yok sayar (eriyen nakitte eşik uyarısı hiç çıkmaz).
+    gecmis_hafta_var = any(
+        str(satir.get("hafta") or "") < str(gelismis["rapor_tarihi"])
+        for satir in gelismis["haftalik_nakit"]
+    )
+    if gecmis_hafta_var and finansal.get("donem_basi_nakit") is not None:
+        gelismis["baslangic_nakdi"] = finansal.get("donem_basi_nakit")
+        nakit_baslangici = "donem_basi_nakit"
+    else:
+        gelismis["baslangic_nakdi"] = finansal.get("nakit", 0)
+        nakit_baslangici = "guncel_nakit"
     analizler = islem_analizleri(islemler)
     if analizler.get("musteriler"):
         finansal["musteri_cirolari"] = [
@@ -736,6 +745,9 @@ def dosya_dogrula(icerik: bytes, dosya_adi: str,
         finansal_veri=finansal,
         zaman_serisi=islemler,
         musteri_cirolari=finansal.get("musteri_cirolari") if finansal else None,
+        # Banka ekstresi nakit bazlıdır: tek hesabın aylık giriş-çıkış farkı
+        # kâr marjı değildir; marj kuralı aktarımı engellememelidir.
+        nakit_bazli=bool(sutun_bilgisi.get("banka_ekstresi")),
     )
     bloke_nedenleri: List[str] = []
     if reddedilen > 0:
@@ -794,6 +806,8 @@ def dosya_dogrula(icerik: bytes, dosya_adi: str,
             "bloke_nedenleri": bloke_nedenleri,
         },
         "gelismis_veri": gelismis,
+        # 13 haftalık nakit planının başlangıç bakiyesi nereden alındı.
+        "nakit_baslangici": nakit_baslangici,
         # Dosya banka ekstresi olarak okunduysa düzen, açılış/kapanış bakiyesi,
         # bakiye zinciri doğrulaması ve gelir/gider dışı tutulan finansman
         # hareketleri burada; değilse None.

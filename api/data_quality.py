@@ -187,6 +187,7 @@ def anomali_taramasi(
     finansal_veri: Dict[str, Any],
     zaman_serisi: Optional[List[Dict[str, Any]]] = None,
     musteri_cirolari: Optional[List[Dict[str, Any]]] = None,
+    nakit_bazli: bool = False,
 ) -> List[Dict[str, Any]]:
     """İstatistiksel olarak anormal sinyalleri işaretler."""
     bulgular: List[Dict[str, Any]] = []
@@ -198,7 +199,19 @@ def anomali_taramasi(
     # 1) Net kâr marjı imkânsız aralıkta mı?
     if ciro is not None and net_kar is not None and ciro > 0:
         marj = net_kar / ciro * 100
-        if marj > MAX_MAKUL_MARJ or marj < MIN_MAKUL_MARJ:
+        if (marj > MAX_MAKUL_MARJ or marj < MIN_MAKUL_MARJ) and nakit_bazli:
+            # Banka ekstresi: çıkışın girişi aşması (maaş, vergi, tedarikçi
+            # ödemesi başka hesaptan gelen parayla yapılabilir) veri hatası
+            # değildir; kullanıcı bilgilendirilir, aktarım engellenmez.
+            bulgular.append(_bulgu(
+                "olağandışı_marj", "net_kar",
+                f"Bu dönemde çıkışlar girişlerin %{round(-marj + 100, 1)}'i kadar. "
+                "Banka ekstresi nakit bazlıdır; giriş-çıkış farkı kâr marjı değildir. "
+                "Diğer hesapları da yükleyerek şirketin toplam nakdini görün.",
+                seviye="uyari",
+                gozlemlenen=marj,
+            ))
+        elif marj > MAX_MAKUL_MARJ or marj < MIN_MAKUL_MARJ:
             bulgular.append(_bulgu(
                 "olağandışı_marj", "net_kar",
                 f"Net kâr marjı %{round(marj, 1)} — makul aralığın dışında "
@@ -272,6 +285,7 @@ def kalite_raporu(
     finansal_veri: Dict[str, Any],
     zaman_serisi: Optional[List[Dict[str, Any]]] = None,
     musteri_cirolari: Optional[List[Dict[str, Any]]] = None,
+    nakit_bazli: bool = False,
 ) -> Dict[str, Any]:
     """Tutarlılık + anomali bulgularını tek payload'ta döner."""
     tutarlilik = tutarlilik_kontrolu(finansal_veri)
@@ -279,6 +293,7 @@ def kalite_raporu(
         finansal_veri,
         zaman_serisi=zaman_serisi,
         musteri_cirolari=musteri_cirolari,
+        nakit_bazli=nakit_bazli,
     )
     hepsi = tutarlilik + anomali
     hata_sayisi = sum(1 for b in hepsi if b["seviye"] == "hata")
